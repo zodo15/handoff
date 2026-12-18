@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Handoff — move files between phone and PC</title>
+<meta name="description" content="Send photos, files and audio straight from one device to another. Nothing is uploaded, nothing is stored.">
+<meta name="theme-color" content="#F4EFE6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#12100E" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Handoff">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-512.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="grain" aria-hidden="true"></div>
+
+<header class="top">
+  <a class="brand" href="./" aria-label="Handoff home">
+    <svg viewBox="0 0 28 28" width="26" height="26" aria-hidden="true">
+      <path d="M4 10.5h13.5M13.5 5.5 19 10.5l-5.5 5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M24 17.5H10.5M14.5 22.5 9 17.5l5.5-5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" opacity=".45"/>
+    </svg>
+    <span>Handoff</span>
+  </a>
+  <button id="themeBtn" class="ghost" type="button" aria-label="Switch theme">
+    <svg class="sun" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M18.7 5.3l-1.6 1.6M6.9 17.1l-1.6 1.6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    <svg class="moon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M20 14.2A8.2 8.2 0 0 1 9.8 4a8.4 8.4 0 1 0 10.2 10.2Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+  </button>
+</header>
+
+<main>
+  <!-- ── home ───────────────────────────────────────────── -->
+  <section id="home" class="screen">
+    <h1>Move files between your phone and your&nbsp;PC.</h1>
+    <p class="lede">Straight from one device to the other, over your own connection. Nothing is uploaded. Nothing is kept.</p>
+
+    <div class="panels">
+      <div class="panel" id="sendPanel">
+        <div class="panel-head">
+          <span class="tag send">Send</span>
+          <span class="hint" id="sendHint">Pick what you want to move</span>
+        </div>
+
+        <div class="drop" id="drop">
+          <p class="drop-title">Drop files here</p>
+          <p class="drop-sub">or</p>
+          <div class="picks">
+            <button class="pick" id="pickPhotos" type="button">
+              <span class="pick-ico">◍</span>
+              <span>Photos &amp; video</span>
+            </button>
+            <button class="pick" id="pickFiles" type="button">
+              <span class="pick-ico">▤</span>
+              <span>Any file</span>
+            </button>
+          </div>
+          <p class="drop-note">Audio comes through “Any file” — pick it from Files.</p>
+        </div>
+
+        <div class="staged" id="staged" hidden>
+          <ul class="filelist" id="sendList"></ul>
+          <div class="row">
+            <button class="btn primary" id="createBtn" type="button">Get a code</button>
+            <button class="btn quiet" id="clearBtn" type="button">Clear</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel" id="recvPanel">
+        <div class="panel-head">
+          <span class="tag recv">Receive</span>
+          <span class="hint">Type the code from the other device</span>
+        </div>
+        <form id="recvForm" class="recv-form" autocomplete="off">
+          <input id="codeInput" class="code-input" type="text" inputmode="latin" autocapitalize="characters"
+                 autocorrect="off" spellcheck="false" maxlength="9" placeholder="XXXX-XXXX"
+                 aria-label="Pairing code" enterkeyhint="go">
+          <button class="btn primary" type="submit" id="connectBtn">Connect</button>
+        </form>
+        <p class="err" id="recvErr" role="alert" hidden></p>
+        <p class="fine">The code is on the other device's screen. It stops working when that tab closes.</p>
+      </div>
+    </div>
+
+    <p class="foot">Files travel directly between your two devices over an encrypted peer connection. They never touch a server, and there is nothing to clean up afterwards.</p>
+  </section>
+
+  <!-- ── session ────────────────────────────────────────── -->
+  <section id="session" class="screen" hidden>
+    <div class="ticket">
+      <div class="ticket-top">
+        <span class="tag" id="sessTag">Send</span>
+        <span class="status" id="status"><i class="dot"></i><span id="statusText">Starting…</span></span>
+      </div>
+
+      <div class="code-block" id="codeBlock">
+        <p class="code-label">Code</p>
+        <p class="code" id="codeOut">········</p>
+        <div class="code-tools">
+          <button class="btn quiet small" id="copyLink" type="button">Copy link</button>
+          <button class="btn quiet small" id="showQr" type="button">QR</button>
+        </div>
+      </div>
+
+      <div class="qr-wrap" id="qrWrap" hidden><div class="qr" id="qr"></div></div>
+
+      <div class="progress-wrap" id="progressWrap" hidden>
+        <div class="bar"><i id="barFill"></i></div>
+        <div class="progress-meta">
+          <span id="progLabel">0%</span>
+          <span id="progDetail"></span>
+        </div>
+      </div>
+
+      <ul class="filelist" id="sessList"></ul>
+
+      <div class="row" id="sessActions"></div>
+    </div>
+
+    <p class="foot" id="sessFoot"></p>
+  </section>
+</main>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="qrcode.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
