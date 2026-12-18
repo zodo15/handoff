@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Handoff — move files between phone and PC</title>
 <meta name="description" content="Send photos, files and audio straight from one device to another. Nothing is uploaded, nothing is stored.">
-<meta name="theme-color" content="#F4EFE6" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#12100E" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#F6F1E9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#221F1B" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -17,114 +17,151 @@
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-<div class="grain" aria-hidden="true"></div>
 
-<header class="top">
-  <a class="brand" href="./" aria-label="Handoff home">
-    <svg viewBox="0 0 28 28" width="26" height="26" aria-hidden="true">
-      <path d="M4 10.5h13.5M13.5 5.5 19 10.5l-5.5 5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-      <path d="M24 17.5H10.5M14.5 22.5 9 17.5l5.5-5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" opacity=".45"/>
+<!-- ── home ───────────────────────────────────────────── -->
+<section id="home" class="screen">
+  <div class="top">
+    <div class="brand">
+      <span class="mark"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h13M12 4l5 5-5 5"/><path d="M20 15H7M12 20l-5-5 5-5"/></svg></span>Handoff
+    </div>
+    <button class="tgl" id="themeBtn" type="button" aria-label="Switch theme">
+      <svg class="i-moon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke-width="1.7" stroke-linecap="round"><path d="M20.5 14.2A8.6 8.6 0 0 1 9.8 3.5a8.7 8.7 0 1 0 10.7 10.7Z"/></svg>
+      <svg class="i-sun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="4.3"/><path d="M12 2.6v2.3M12 19.1v2.3M2.6 12h2.3M19.1 12h2.3M5.4 5.4 7 7M17 17l1.6 1.6M18.6 5.4 17 7M7 17l-1.6 1.6"/></svg>
+    </button>
+  </div>
+
+  <h1>Move files between your phone and your <span class="soft">PC.</span></h1>
+  <p class="lede">Straight from one device to the other. Nothing is uploaded, nothing is kept.</p>
+
+  <div class="motif">
+    <svg width="352" height="176" viewBox="0 0 300 150" fill="none" aria-hidden="true">
+      <rect x="24" y="34" width="56" height="88" rx="15" stroke="var(--muted)" stroke-opacity=".4" stroke-width="1.7"/>
+      <rect x="34" y="49" width="36" height="52" rx="6" fill="var(--clay-soft)"/>
+      <rect x="47" y="109" width="10" height="2.6" rx="1.3" fill="var(--muted)" fill-opacity=".45"/>
+      <rect x="176" y="56" width="104" height="64" rx="12" stroke="var(--muted)" stroke-opacity=".4" stroke-width="1.7"/>
+      <rect x="185" y="65" width="86" height="46" rx="6" fill="var(--sage-soft)"/>
+      <path d="M96 74c20-20 48-24 72-17" stroke="var(--clay)" stroke-opacity=".5" stroke-width="1.7" stroke-dasharray="4 7" stroke-linecap="round"/>
+      <circle cx="92" cy="79" r="5" fill="var(--clay)"/>
+      <circle cx="168" cy="57" r="3.4" fill="var(--clay)" fill-opacity=".4"/>
     </svg>
-    <span>Handoff</span>
-  </a>
-  <button id="themeBtn" class="ghost" type="button" aria-label="Switch theme">
-    <svg class="sun" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M18.7 5.3l-1.6 1.6M6.9 17.1l-1.6 1.6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-    <svg class="moon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M20 14.2A8.2 8.2 0 0 1 9.8 4a8.4 8.4 0 1 0 10.2 10.2Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
-  </button>
-</header>
+  </div>
 
-<main>
-  <!-- ── home ───────────────────────────────────────────── -->
-  <section id="home" class="screen">
-    <h1>Move files between your phone and your&nbsp;PC.</h1>
-    <p class="lede">Straight from one device to the other, over your own connection. Nothing is uploaded. Nothing is kept.</p>
+  <div class="actions">
+    <button class="row" id="sendRow" type="button">
+      <span class="ico send"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V5M7.5 9.5 12 5l4.5 4.5"/><path d="M5 15v3.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V15"/></svg></span>
+      <span class="txt"><span class="t">Send files</span><span class="s">Photos, video, audio, anything</span></span>
+      <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m9 5 7 7-7 7"/></svg>
+    </button>
+    <button class="row" id="recvRow" type="button">
+      <span class="ico recv"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v11M7.5 11.5 12 16l4.5-4.5"/><path d="M5 15v3.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V15"/></svg></span>
+      <span class="txt"><span class="t">Receive</span><span class="s">Type the code from the other device</span></span>
+      <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m9 5 7 7-7 7"/></svg>
+    </button>
+  </div>
 
-    <div class="panels">
-      <div class="panel" id="sendPanel">
-        <div class="panel-head">
-          <span class="tag send">Send</span>
-          <span class="hint" id="sendHint">Pick what you want to move</span>
-        </div>
+  <p class="foot">Files travel straight between your two devices, encrypted in transit.<br>There is nothing to clean up afterwards.</p>
+</section>
 
-        <div class="drop" id="drop">
-          <p class="drop-title">Drop files here</p>
-          <p class="drop-sub">or</p>
-          <div class="picks">
-            <button class="pick" id="pickPhotos" type="button">
-              <span class="pick-ico">◍</span>
-              <span>Photos &amp; video</span>
-            </button>
-            <button class="pick" id="pickFiles" type="button">
-              <span class="pick-ico">▤</span>
-              <span>Any file</span>
-            </button>
-          </div>
-          <p class="drop-note">Audio comes through “Any file” — pick it from Files.</p>
-        </div>
+<!-- ── staged files ───────────────────────────────────── -->
+<section id="staged" class="screen" hidden>
+  <div class="nav">
+    <button class="back" data-back type="button" aria-label="Back"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m14 5-7 7 7 7"/></svg></button>
+    <span class="lbl">Send</span>
+  </div>
+  <h2>Send files</h2>
+  <p class="meta" id="stagedMeta"></p>
+  <ul class="files" id="stagedList"></ul>
+  <div class="actions bottom">
+    <button class="primary" id="createBtn" type="button">Get a code</button>
+    <button class="ghost" id="clearBtn" type="button">Clear</button>
+  </div>
+</section>
 
-        <div class="staged" id="staged" hidden>
-          <ul class="filelist" id="sendList"></ul>
-          <div class="row">
-            <button class="btn primary" id="createBtn" type="button">Get a code</button>
-            <button class="btn quiet" id="clearBtn" type="button">Clear</button>
-          </div>
-        </div>
-      </div>
+<!-- ── send: code ─────────────────────────────────────── -->
+<section id="sendCode" class="screen" hidden>
+  <div class="nav">
+    <button class="back" id="sendBack" type="button" aria-label="Back"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m14 5-7 7 7 7"/></svg></button>
+    <span class="lbl">Send</span>
+  </div>
+  <h2>Type this on the other device.</h2>
+  <p class="hint" id="sendStatus">Opening the connection…</p>
 
-      <div class="panel" id="recvPanel">
-        <div class="panel-head">
-          <span class="tag recv">Receive</span>
-          <span class="hint">Type the code from the other device</span>
-        </div>
-        <form id="recvForm" class="recv-form" autocomplete="off">
-          <input id="codeInput" class="code-input" type="text" inputmode="latin" autocapitalize="characters"
-                 autocorrect="off" spellcheck="false" maxlength="9" placeholder="XXXX-XXXX"
-                 aria-label="Pairing code" enterkeyhint="go">
-          <button class="btn primary" type="submit" id="connectBtn">Connect</button>
-        </form>
-        <p class="err" id="recvErr" role="alert" hidden></p>
-        <p class="fine">The code is on the other device's screen. It stops working when that tab closes.</p>
-      </div>
+  <div class="codegroup">
+    <div class="code">
+      <div class="val" id="codeOut">········</div>
     </div>
-
-    <p class="foot">Files travel directly between your two devices over an encrypted peer connection. They never touch a server, and there is nothing to clean up afterwards.</p>
-  </section>
-
-  <!-- ── session ────────────────────────────────────────── -->
-  <section id="session" class="screen" hidden>
-    <div class="ticket">
-      <div class="ticket-top">
-        <span class="tag" id="sessTag">Send</span>
-        <span class="status" id="status"><i class="dot"></i><span id="statusText">Starting…</span></span>
-      </div>
-
-      <div class="code-block" id="codeBlock">
-        <p class="code-label">Code</p>
-        <p class="code" id="codeOut">········</p>
-        <div class="code-tools">
-          <button class="btn quiet small" id="copyLink" type="button">Copy link</button>
-          <button class="btn quiet small" id="showQr" type="button">QR</button>
-        </div>
-      </div>
-
-      <div class="qr-wrap" id="qrWrap" hidden><div class="qr" id="qr"></div></div>
-
-      <div class="progress-wrap" id="progressWrap" hidden>
-        <div class="bar"><i id="barFill"></i></div>
-        <div class="progress-meta">
-          <span id="progLabel">0%</span>
-          <span id="progDetail"></span>
-        </div>
-      </div>
-
-      <ul class="filelist" id="sessList"></ul>
-
-      <div class="row" id="sessActions"></div>
+    <div class="mini">
+      <button class="link" id="copyLink" type="button">Copy link</button>
+      <span class="sep"></span>
+      <button class="link" id="showQr" type="button">QR code</button>
     </div>
+    <div class="qr-wrap" id="qrWrap" hidden><div class="qr" id="qr"></div></div>
+  </div>
 
-    <p class="foot" id="sessFoot"></p>
-  </section>
-</main>
+  <p class="foot">The code stops working the moment this screen closes.<br>Nothing is stored on the way.</p>
+  <div class="actions bottom">
+    <button class="ghost" id="cancelSend" type="button">Cancel</button>
+  </div>
+</section>
+
+<!-- ── receive: code entry ────────────────────────────── -->
+<section id="receiveEntry" class="screen" hidden>
+  <div class="nav">
+    <button class="back" data-back type="button" aria-label="Back"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m14 5-7 7 7 7"/></svg></button>
+    <span class="lbl">Receive</span>
+  </div>
+  <h2>Type the code from the other device.</h2>
+  <p class="hint" id="recvHint">It’s on their screen, eight characters.</p>
+
+  <form class="code" id="recvForm">
+    <input class="val" id="codeInput" type="text" inputmode="text" autocapitalize="characters"
+           autocorrect="off" spellcheck="false" maxlength="9" placeholder="XXXX-XXXX"
+           aria-label="Pairing code" enterkeyhint="go">
+  </form>
+
+  <div class="spacer"></div>
+  <p class="foot">The code stops working the moment that tab closes.<br>Nothing is stored on the way.</p>
+  <div class="actions bottom">
+    <button class="primary" id="connectBtn" type="button" disabled>Connect</button>
+  </div>
+</section>
+
+<!-- ── transfer ───────────────────────────────────────── -->
+<section id="transfer" class="screen" hidden>
+  <div class="nav spread">
+    <div class="brand">
+      <span class="mark"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h13M12 4l5 5-5 5"/><path d="M20 15H7M12 20l-5-5 5-5"/></svg></span>Handoff
+    </div>
+    <div class="pill" id="statusPill"><span class="dot"></span><span id="statusText">Connecting</span></div>
+  </div>
+  <h2 id="transferTitle">Sending</h2>
+  <p class="meta" id="transferMeta"></p>
+
+  <div class="bar"><i id="barFill"></i></div>
+  <div class="bmeta"><span id="progDetail">0 MB of 0 MB</span><span id="progLabel">0%</span></div>
+
+  <ul class="files" id="transferList"></ul>
+
+  <div class="actions bottom" id="transferActions"></div>
+</section>
+
+<!-- ── send picker sheet ──────────────────────────────── -->
+<div class="sheet-wrap" id="sheetWrap" hidden>
+  <div class="sheet-bg" id="sheetBg"></div>
+  <div class="sheet">
+    <div class="sheet-handle"></div>
+    <p class="sheet-title">Send from</p>
+    <button class="row" id="pickPhotos" type="button">
+      <span class="ico send"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="8.5" cy="10" r="1.4"/><path d="m4 17 4.5-4.5 4 4L16 13l4 4"/></svg></span>
+      <span class="txt"><span class="t">Photos &amp; video</span><span class="s">From your photo library</span></span>
+    </button>
+    <button class="row" id="pickFiles" type="button">
+      <span class="ico recv"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linejoin="round"><path d="M6 3h7l5 5v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z"/><path d="M13 3v5h5"/></svg></span>
+      <span class="txt"><span class="t">Any file</span><span class="s">Audio, PDFs, documents</span></span>
+    </button>
+    <button class="ghost" id="sheetCancel" type="button">Cancel</button>
+  </div>
+</div>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 

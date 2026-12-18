@@ -1,5 +1,5 @@
-const CACHE = 'handoff-v1';
-const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'qrcode.js', 'manifest.webmanifest', 'bricolage.woff2', 'icon-512.png', 'apple-touch-icon.png'];
+const CACHE = 'handoff-v2';
+const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'qrcode.js', 'manifest.webmanifest', 'newsreader.woff2', 'instrument.woff2', 'icon-512.png', 'apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

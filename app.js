@@ -1,15 +1,13 @@
 /* Handoff — direct device-to-device file transfer.
    Files travel over an encrypted WebRTC data channel. The only thing that
-   touches a server is the handshake (offer/answer/ICE), which is broadcast on
-   a throwaway channel named after the pairing code and never stored. */
+   touches a server is the handshake (offer/answer/ICE), broadcast on a
+   throwaway channel named after the pairing code and never stored. */
 
 const SUPABASE_URL = 'https://qsxpttvcubticuxijlck.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_zUCLxWmmxrfr9UMBpWpVTg_rh6S6Zub';
 
 const ICE = {
-  iceServers: [
-    { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }
-  ]
+  iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }]
 };
 
 const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -19,25 +17,17 @@ const LOW_WATER = 512 * 1024;
 
 const $ = (id) => document.getElementById(id);
 const S = {
-  role: null,
-  code: null,
-  files: [],
-  pc: null,
-  dc: null,
-  sig: null,
-  incoming: [],
-  current: null,
-  sending: false,
-  wakeLock: null,
-  done: false
+  role: null, code: null, files: [],
+  pc: null, dc: null, sig: null,
+  incoming: [], current: null, sending: false, done: false, offered: false,
+  icePending: [], totalSize: 0, totalGot: 0, wakeLock: null
 };
-
 window.S = S;
 
-/* ── small helpers ─────────────────────────────────────── */
+/* ── helpers ─────────────────────────────────────────── */
 
 function fmtBytes(n) {
-  if (!n && n !== 0) return '';
+  if (n == null) return '';
   if (n < 1024) return n + ' B';
   const u = ['KB', 'MB', 'GB'];
   let i = -1;
@@ -55,44 +45,47 @@ function toast(msg) {
 }
 
 function newCode() {
-  const bytes = new Uint8Array(8);
-  crypto.getRandomValues(bytes);
+  const b = new Uint8Array(8);
+  crypto.getRandomValues(b);
   let out = '';
-  for (let i = 0; i < 8; i++) out += ALPHABET[bytes[i] % 32];
+  for (let i = 0; i < 8; i++) out += ALPHABET[b[i] % 32];
   return out;
 }
 
 function normalizeCode(raw) {
-  const cleaned = (raw || '')
-    .toUpperCase()
-    .replace(/[^0-9A-Z]/g, '')
-    .replace(/[IL]/g, '1')
-    .replace(/O/g, '0');
-  return cleaned.slice(0, 8);
+  return (raw || '').toUpperCase().replace(/[^0-9A-Z]/g, '').replace(/[IL]/g, '1').replace(/O/g, '0').slice(0, 8);
 }
 
-function prettyCode(code) {
-  if (!code) return '········';
-  return code.slice(0, 4) + '-' + code.slice(4);
+function prettyCode(c) { return c ? c.slice(0, 4) + '-' + c.slice(4) : ''; }
+
+function show(which) {
+  ['home', 'staged', 'sendCode', 'receiveEntry', 'transfer'].forEach((id) => { $(id).hidden = id !== which; });
+  window.scrollTo(0, 0);
 }
 
-function setStatus(kind, text) {
-  const el = $('status');
-  el.className = 'status' + (kind ? ' ' + kind : '');
+function setPill(kind, text) {
+  const p = $('statusPill');
+  p.className = 'pill' + (kind ? ' ' + kind : '');
   $('statusText').textContent = text;
 }
 
-function showScreen(which) {
-  $('home').hidden = which !== 'home';
-  $('session').hidden = which !== 'session';
-  window.scrollTo({ top: 0, behavior: 'instant' in window ? 'instant' : 'auto' });
+/* ── theme ───────────────────────────────────────────── */
+
+function applyTheme(t) {
+  if (t) document.documentElement.setAttribute('data-theme', t);
+  try { localStorage.setItem('handoff-theme', t || ''); } catch (e) {}
 }
 
-/* ── signalling over a throwaway realtime channel ───────── */
+function currentIsDark() {
+  const set = document.documentElement.getAttribute('data-theme');
+  if (set) return set === 'dark';
+  return matchMedia('(prefers-color-scheme: dark)').matches;
+}
+
+/* ── signalling ──────────────────────────────────────── */
 
 class Signal {
   constructor(code, onMessage, onClose) {
-    this.code = code;
     this.topic = 'realtime:handoff-' + code.toLowerCase();
     this.me = Math.random().toString(36).slice(2, 10);
     this.ref = 0;
@@ -112,12 +105,8 @@ class Signal {
       }, 12000);
 
       ws.onopen = () => {
-        this.joinRef = this.sendRaw('phx_join', {
-          config: { broadcast: { self: false }, presence: { key: '' }, postgres_changes: [] }
-        });
-        this.beat = setInterval(() => {
-          if (ws.readyState === 1) this.sendRaw('heartbeat', {}, 'phoenix');
-        }, 25000);
+        this.joinRef = this.sendRaw('phx_join', { config: { broadcast: { self: false }, presence: { key: '' }, postgres_changes: [] } });
+        this.beat = setInterval(() => { if (ws.readyState === 1) this.sendRaw('heartbeat', {}, 'phoenix'); }, 25000);
       };
 
       ws.onmessage = (ev) => {
@@ -136,21 +125,14 @@ class Signal {
         }
       };
 
-      ws.onclose = () => {
-        clearInterval(this.beat);
-        if (!this.closed) this.onClose && this.onClose();
-      };
-      ws.onerror = () => {
-        if (!settled) { settled = true; clearTimeout(timer); reject(new Error('Could not reach the pairing service.')); }
-      };
+      ws.onclose = () => { clearInterval(this.beat); if (!this.closed) this.onClose && this.onClose(); };
+      ws.onerror = () => { if (!settled) { settled = true; clearTimeout(timer); reject(new Error('Could not reach the pairing service.')); } };
     });
   }
 
   sendRaw(event, payload, topic) {
     const ref = String(++this.ref);
-    try {
-      this.ws.send(JSON.stringify({ topic: topic || this.topic, event, payload, ref }));
-    } catch (e) {}
+    try { this.ws.send(JSON.stringify({ topic: topic || this.topic, event, payload, ref })); } catch (e) {}
     return ref;
   }
 
@@ -159,29 +141,22 @@ class Signal {
     this.sendRaw('broadcast', { type: 'broadcast', event: 'msg', payload: Object.assign({ from: this.me }, obj) });
   }
 
-  close() {
-    this.closed = true;
-    clearInterval(this.beat);
-    try { this.ws && this.ws.close(); } catch (e) {}
-  }
+  close() { this.closed = true; clearInterval(this.beat); try { this.ws && this.ws.close(); } catch (e) {} }
 }
 
-/* ── peer plumbing ─────────────────────────────────────── */
+/* ── peer ────────────────────────────────────────────── */
 
 function newPeer() {
   const pc = new RTCPeerConnection(ICE);
   S.pc = pc;
-  S.icePending = S.icePending || [];
+  S.icePending = [];
   pc.onsignalingstatechange = () => { if (pc.remoteDescription && S.icePending && S.icePending.length) flushIce(); };
-  pc.onicecandidate = (e) => {
-    if (!e.candidate || !pc.localDescription) return;
-    S.sig && S.sig.send({ t: 'ice', c: e.candidate.toJSON() });
-  };
+  pc.onicecandidate = () => {};
   pc.onconnectionstatechange = () => {
     const st = pc.connectionState;
-    if (st === 'connected') setStatus('live', 'Connected');
-    if (st === 'failed') fail('Could not reach the other device. Both devices need a network that allows a direct connection — same Wi-Fi is the reliable way.');
-    if (st === 'disconnected') setStatus('work', 'Connection is struggling…');
+    if (st === 'connected') { clearTimeout(S.watchdog); setPill('', 'Connected'); }
+    if (st === 'failed') fail('Could not reach the other device. Try again on the same Wi-Fi.');
+    if (st === 'disconnected') setPill('wait', 'Reconnecting');
   };
   return pc;
 }
@@ -189,13 +164,22 @@ function newPeer() {
 async function addIce(c) {
   if (!c) return;
   if (!S.pc) { (S.icePending = S.icePending || []).push(c); return; }
-  if (!S.pc.remoteDescription || !S.pc.remoteDescription.type) { S.icePending.push(c); return; }
+  if (!S.pc.remoteDescription) { S.icePending.push(c); return; }
   try { await S.pc.addIceCandidate(c); } catch (e) {}
+}
+
+function waitIce(pc, ms) {
+  if (pc.iceGatheringState === 'complete') return Promise.resolve();
+  return new Promise((res) => {
+    const done = () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); pc.removeEventListener('icegatheringstatechange', done); res(); } };
+    const t = setTimeout(res, ms || 3500);
+    pc.addEventListener('icegatheringstatechange', done);
+  });
 }
 
 async function flushIce() {
   const list = S.icePending || [];
-  S.icePending = S.icePending || [];
+  S.icePending = [];
   for (const c of list) { try { await S.pc.addIceCandidate(c); } catch (e) {} }
 }
 
@@ -205,27 +189,14 @@ function wireChannel(dc) {
   dc.bufferedAmountLowThreshold = LOW_WATER;
   dc.onopen = () => {
     clearTimeout(S.watchdog);
-    setStatus('live', 'Connected');
+    setPill('', 'Connected');
     if (S.role === 'send') startSending();
   };
-  dc.onclose = () => {
-    if (!S.done) setStatus('bad', 'The other device closed the connection.');
-  };
+  dc.onclose = () => { if (!S.done) setPill('bad', 'Connection lost'); };
   dc.onmessage = onChannelMessage;
 }
 
-function teardown() {
-  clearInterval(S.hereTimer);
-  clearTimeout(S.watchdog);
-  try { S.dc && S.dc.close(); } catch (e) {}
-  try { S.pc && S.pc.close(); } catch (e) {}
-  try { S.sig && S.sig.close(); } catch (e) {}
-  S.pc = null; S.dc = null; S.sig = null;
-  S.offered = false; S.icePending = []; S.current = null; S.done = false; S.sending = false;
-  releaseWakeLock();
-}
-
-/* ── sender ────────────────────────────────────────────── */
+/* ── send ────────────────────────────────────────────── */
 
 async function beginSend(files) {
   teardown();
@@ -233,24 +204,17 @@ async function beginSend(files) {
   S.files = files;
   S.code = newCode();
   S.done = false;
-  showScreen('session');
-  renderSession();
-  setStatus('work', 'Opening a pairing channel…');
+  $('codeOut').textContent = prettyCode(S.code);
+  $('sendStatus').textContent = 'Opening the connection…';
+  $('qrWrap').hidden = true;
+  $('showQr').textContent = 'QR code';
+  show('sendCode');
 
-  const sig = new Signal(S.code, onSignalMessage, () => {
-    if (!S.done) setStatus('bad', 'Lost the pairing channel.');
-  });
+  const sig = new Signal(S.code, onSignalMessage, () => { if (!S.done) $('sendStatus').textContent = 'Lost the pairing channel.'; });
   S.sig = sig;
+  try { await sig.connect(); } catch (e) { fail(e.message); return; }
 
-  try {
-    await sig.connect();
-  } catch (e) {
-    fail(e.message);
-    return;
-  }
-
-  armWatchdog();
-  setStatus('work', 'Waiting for the other device…');
+  $('sendStatus').textContent = 'Waiting for the other device…';
   sig.send({ t: 'here', role: 'send' });
   clearInterval(S.hereTimer);
   let tries = 0;
@@ -259,6 +223,7 @@ async function beginSend(files) {
     if (++tries > 40) { clearInterval(S.hereTimer); return; }
     sig.send({ t: 'here', role: 'send' });
   }, 2500);
+  armWatchdog();
 }
 
 async function makeOffer() {
@@ -267,10 +232,23 @@ async function makeOffer() {
   const pc = newPeer();
   const dc = pc.createDataChannel('handoff', { ordered: true });
   wireChannel(dc);
-  setStatus('work', 'Connecting…');
+  $('sendStatus').textContent = 'Connecting…';
   const offer = await pc.createOffer();
   await pc.setLocalDescription(offer);
+  await waitIce(pc);
   S.sig.send({ t: 'offer', sdp: pc.localDescription });
+}
+
+function openTransfer(title, meta) {
+  $('transferTitle').textContent = title;
+  $('transferMeta').textContent = meta;
+  $('barFill').style.width = '0%';
+  $('progLabel').textContent = '0%';
+  $('progDetail').textContent = '';
+  $('transferList').innerHTML = '';
+  $('transferActions').innerHTML = '';
+  setPill('wait', 'Connected');
+  show('transfer');
 }
 
 async function startSending() {
@@ -279,10 +257,15 @@ async function startSending() {
   const dc = S.dc;
   const files = S.files;
   const total = files.reduce((a, f) => a + f.size, 0);
-  $('progressWrap').hidden = false;
-  $('codeBlock').hidden = true;
-  $('qrWrap').hidden = true;
+  openTransfer('Sending ' + files.length + (files.length === 1 ? ' file' : ' files'), 'Straight to the other device');
+  renderFiles(files.map((f) => ({ name: f.name, size: f.size, type: f.type })));
+  setPill('', 'Connected');
   requestWakeLock();
+  const cancel = document.createElement('button');
+  cancel.className = 'ghost';
+  cancel.textContent = 'Cancel';
+  cancel.onclick = reset;
+  $('transferActions').appendChild(cancel);
 
   dc.send(JSON.stringify({ t: 'manifest', files: files.map((f, i) => ({ i, name: f.name, size: f.size, type: f.type || '' })) }));
 
@@ -291,7 +274,7 @@ async function startSending() {
     for (let i = 0; i < files.length; i++) {
       const f = files[i];
       dc.send(JSON.stringify({ t: 'start', i }));
-      markRow('sessList', i, 'Sending');
+      markRow(i, 'Sending', true);
       let off = 0;
       while (off < f.size) {
         if (dc.readyState !== 'open') throw new Error('closed');
@@ -300,16 +283,15 @@ async function startSending() {
         dc.send(buf);
         off += buf.byteLength;
         sentTotal += buf.byteLength;
-        paintProgress(sentTotal, total, f.name);
+        paint(sentTotal, total, f.name);
       }
       dc.send(JSON.stringify({ t: 'end', i }));
-      markRow('sessList', i, 'Sent');
+      markRow(i, 'Sent');
     }
     dc.send(JSON.stringify({ t: 'all-done' }));
-    setStatus('live', 'All files sent');
+    setPill('', 'Sent');
     $('progDetail').textContent = 'Waiting for the other device to save';
   } catch (e) {
-    console.error('send failed', e);
     if (!S.done) fail('The transfer stopped part-way. Try again on the same Wi-Fi.');
   }
 }
@@ -323,12 +305,14 @@ function drain(dc) {
 }
 
 async function requestWakeLock() {
-  try {
-    if ('wakeLock' in navigator) S.wakeLock = await navigator.wakeLock.request('screen');
-  } catch (e) {}
+  try { if ('wakeLock' in navigator) S.wakeLock = await navigator.wakeLock.request('screen'); } catch (e) {}
+}
+function releaseWakeLock() {
+  try { S.wakeLock && S.wakeLock.release(); } catch (e) {}
+  S.wakeLock = null;
 }
 
-/* ── receiver ──────────────────────────────────────────── */
+/* ── receive ─────────────────────────────────────────── */
 
 async function beginReceive(code) {
   teardown();
@@ -336,21 +320,15 @@ async function beginReceive(code) {
   S.code = code;
   S.done = false;
   S.incoming = [];
-  showScreen('session');
-  renderSession();
-  setStatus('work', 'Looking for the other device…');
+  S.totalSize = 0;
+  S.totalGot = 0;
+  $('recvHint').textContent = 'Looking for the other device…';
+  $('connectBtn').disabled = true;
+  $('connectBtn').textContent = 'Connecting…';
 
-  const sig = new Signal(code, onSignalMessage, () => {
-    if (!S.done) setStatus('bad', 'Lost the pairing channel.');
-  });
+  const sig = new Signal(code, onSignalMessage, () => { if (!S.done) $('recvHint').textContent = 'Lost the pairing channel.'; });
   S.sig = sig;
-
-  try {
-    await sig.connect();
-  } catch (e) {
-    fail(e.message);
-    return;
-  }
+  try { await sig.connect(); } catch (e) { receiveFail(e.message); return; }
 
   armWatchdog();
   const announce = () => sig.send({ t: 'here', role: 'recv' });
@@ -368,28 +346,27 @@ async function takeOffer(sdp) {
   if (S.pc) return;
   const pc = newPeer();
   pc.ondatachannel = (e) => wireChannel(e.channel);
-  try { await pc.setRemoteDescription(sdp); } catch (e) { fail('Could not set up the connection. Try again.'); return; }
+  try { await pc.setRemoteDescription(sdp); } catch (e) { receiveFail('Could not set up the connection. Try again.'); return; }
   await flushIce();
   const answer = await pc.createAnswer();
   await pc.setLocalDescription(answer);
+  await waitIce(pc);
   S.sig.send({ t: 'answer', sdp: pc.localDescription });
-  setStatus('work', 'Connecting…');
+  $('recvHint').textContent = 'Connecting…';
 }
 
 function onChannelMessage(ev) {
-  const dc = S.dc;
   if (typeof ev.data === 'string') {
     let m;
     try { m = JSON.parse(ev.data); } catch (e) { return; }
-    if (S.role === 'receive') receiveControl(m);
-    else senderControl(m);
+    if (S.role === 'receive') receiveControl(m); else senderControl(m);
     return;
   }
   if (S.role === 'receive' && S.current) {
     S.current.parts.push(ev.data);
     S.current.received += ev.data.byteLength;
     S.totalGot += ev.data.byteLength;
-    paintProgress(S.totalGot, S.totalSize, S.current.name);
+    paint(S.totalGot, S.totalSize, S.current.name);
     if (S.current.received >= S.current.size) finishFile();
   }
 }
@@ -397,13 +374,10 @@ function onChannelMessage(ev) {
 function senderControl(m) {
   if (m.t === 'saved') {
     S.done = true;
-    setStatus('live', 'Delivered');
+    setPill('', 'Delivered');
     $('progDetail').textContent = 'Saved on the other device';
     toast('Delivered');
     releaseWakeLock();
-  }
-  if (m.t === 'progress' && m.i != null) {
-    // receiver progress for a file, shown as a subtle note
   }
 }
 
@@ -412,20 +386,20 @@ function receiveControl(m) {
     S.incoming = m.files.map((f) => ({ i: f.i, name: f.name, size: f.size, type: f.type, parts: [], received: 0, blob: null }));
     S.totalSize = S.incoming.reduce((a, f) => a + f.size, 0);
     S.totalGot = 0;
-    $('codeBlock').hidden = true;
-    $('qrWrap').hidden = true;
-    $('progressWrap').hidden = false;
-    renderFiles('sessList', S.incoming, 'recv');
-    setStatus('work', 'Receiving…');
+    openTransfer('Receiving ' + S.incoming.length + (S.incoming.length === 1 ? ' file' : ' files'), 'From the other device, straight to this one');
+    renderFiles(S.incoming);
     requestWakeLock();
+    const cancel = document.createElement('button');
+    cancel.className = 'ghost';
+    cancel.textContent = 'Cancel';
+    cancel.onclick = reset;
+    $('transferActions').appendChild(cancel);
   }
   if (m.t === 'start') {
     const f = S.incoming[m.i];
-    if (f) { S.current = f; markRow('sessList', m.i, 'Receiving'); }
+    if (f) { S.current = f; markRow(m.i, 'Receiving', true); }
   }
-  if (m.t === 'end' && S.current && S.current.received >= S.current.size) {
-    finishFile();
-  }
+  if (m.t === 'end' && S.current && S.current.received >= S.current.size) finishFile();
 }
 
 function finishFile() {
@@ -434,170 +408,115 @@ function finishFile() {
   f.blob = new Blob(f.parts, { type: f.type || 'application/octet-stream' });
   f.parts = [];
   S.current = null;
-  markRow('sessList', f.i, 'Ready');
+  markRow(f.i, 'Ready');
   if (S.incoming.every((x) => x.blob)) onAllReceived();
 }
 
 function onAllReceived() {
   S.done = true;
-  setStatus('live', 'All files received');
-  paintProgress(S.totalSize, S.totalSize, '');
-  renderSaveActions();
+  setPill('', 'Received');
+  paint(S.totalSize, S.totalSize, '');
   releaseWakeLock();
+  renderSaveActions();
   if (S.dc && S.dc.readyState === 'open') S.dc.send(JSON.stringify({ t: 'saved' }));
 }
 
-function releaseWakeLock() {
-  try { S.wakeLock && S.wakeLock.release(); } catch (e) {}
-  S.wakeLock = null;
-}
-
-/* ── signalling dispatch ───────────────────────────────── */
+/* ── signalling dispatch ─────────────────────────────── */
 
 async function onSignalMessage(m) {
   if (m.t === 'here') {
     if (S.role === 'send') { if (!S.offered) makeOffer(); }
-    else if (!S.pc) { /* keep announcing */ }
     return;
   }
   if (m.t === 'offer' && S.role === 'receive') { takeOffer(m.sdp); return; }
   if (m.t === 'answer' && S.role === 'send' && S.pc) {
     if (!S.pc.currentRemoteDescription) {
-      await S.pc.setRemoteDescription(m.sdp);
-      await flushIce();
+      try { await S.pc.setRemoteDescription(m.sdp); await flushIce(); } catch (e) {}
     }
     return;
   }
-  if (m.t === 'ice') { addIce(m.c); }
+  if (m.t === 'ice') addIce(m.c);
 }
 
-/* ── ui ────────────────────────────────────────────────── */
+/* ── rendering ───────────────────────────────────────── */
 
-function armWatchdog() {
-  clearTimeout(S.watchdog);
-  S.watchdog = setTimeout(() => {
-    if (S.dc && S.dc.readyState === 'open') return;
-    setStatus('bad', S.role === 'receive'
-      ? 'No device answered that code. Check it and try again.'
-      : 'Still waiting. Is the other device on the same code?');
-  }, 60000);
+const ICONS = {
+  image: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke-width="1.7"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="8.5" cy="10" r="1.3"/><path d="m4 17 4.5-4.5 4 4L16 13l4 4"/></svg>',
+  audio: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke-width="1.7"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg>',
+  file: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke-width="1.7" stroke-linejoin="round"><path d="M6 3h7l5 5v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z"/><path d="M13 3v5h5"/></svg>'
+};
+
+function iconFor(type, name) {
+  const t = (type || '') + ' ' + (name || '');
+  if (/audio|m4a|mp3|wav|aac|flac|opus/i.test(t)) return ICONS.audio;
+  if (/image|heic|jpe?g|png|gif|webp|video|mov|mp4/i.test(t)) return ICONS.image;
+  return ICONS.file;
 }
 
-function fail(msg) {
-  setStatus('bad', msg);
-  S.done = true;
-  releaseWakeLock();
-  const actions = $('sessActions');
-  actions.innerHTML = '';
-  const again = document.createElement('button');
-  again.className = 'btn primary';
-  again.textContent = 'Start over';
-  again.onclick = reset;
-  actions.appendChild(again);
-}
-
-function reset() {
-  clearInterval(S.hereTimer);
-  clearTimeout(S.watchdog);
-  S.sig && S.sig.close();
-  try { S.pc && S.pc.close(); } catch (e) {}
-  Object.assign(S, {
-    role: null, code: null, files: [], pc: null, dc: null, sig: null,
-    incoming: [], current: null, sending: false, done: false, offered: false, icePending: []
-  });
-  releaseWakeLock();
-  $('staged').hidden = true;
-  $('drop').hidden = false;
-  $('sendList').innerHTML = '';
-  $('sessList').innerHTML = '';
-  $('sessActions').innerHTML = '';
-  $('progressWrap').hidden = true;
-  $('codeBlock').hidden = false;
-  $('qrWrap').hidden = true;
-  $('recvErr').hidden = true;
-  $('codeInput').value = '';
-  showScreen('home');
-}
-
-function paintProgress(done, total, name) {
-  const pct = total ? Math.min(100, Math.round((done / total) * 100)) : 0;
-  $('barFill').style.width = pct + '%';
-  $('progLabel').textContent = pct + '%';
-  $('progDetail').textContent = name ? name + ' · ' + fmtBytes(done) + ' of ' + fmtBytes(total) : fmtBytes(total);
-}
-
-function renderFiles(listId, files, mode) {
-  const ul = $(listId);
+function renderFiles(files) {
+  const ul = $('transferList');
   ul.innerHTML = '';
-  files.forEach((f, idx) => {
+  files.forEach((f, i) => {
     const li = document.createElement('li');
-    li.dataset.i = idx;
-    const name = document.createElement('span');
-    name.className = 'fname';
-    name.textContent = f.name;
-    const size = document.createElement('span');
-    size.className = 'fsize';
-    size.textContent = fmtBytes(f.size);
-    li.append(name, size);
-    if (mode === 'recv') {
-      const st = document.createElement('span');
-      st.className = 'fstate';
-      st.textContent = 'Waiting';
-      li.appendChild(st);
-      li.dataset.state = 'waiting';
-    }
+    li.dataset.i = i;
+    li.innerHTML = '<span class="ico">' + iconFor(f.type, f.name) + '</span>' +
+      '<span class="nm"></span><span class="sz"></span><span class="st muted"></span>';
+    li.querySelector('.nm').textContent = f.name;
+    li.querySelector('.sz').textContent = fmtBytes(f.size);
+    li.querySelector('.st').textContent = 'Waiting';
     ul.appendChild(li);
   });
 }
 
-function markRow(listId, i, text) {
-  const li = $(listId).querySelector('li[data-i="' + i + '"]');
+function markRow(i, text, working) {
+  const li = $('transferList').querySelector('li[data-i="' + i + '"]');
   if (!li) return;
-  let st = li.querySelector('.fstate');
-  if (!st) { st = document.createElement('span'); st.className = 'fstate'; li.appendChild(st); }
+  const st = li.querySelector('.st');
   st.textContent = text;
+  st.classList.toggle('muted', !!working);
+}
+
+function paint(done, total, name) {
+  const pct = total ? Math.min(100, Math.round((done / total) * 100)) : 0;
+  $('barFill').style.width = pct + '%';
+  $('progLabel').textContent = pct + '%';
+  $('progDetail').textContent = name ? fmtBytes(done) + ' of ' + fmtBytes(total) : fmtBytes(total);
 }
 
 function renderSaveActions() {
-  const box = $('sessActions');
+  const box = $('transferActions');
   box.innerHTML = '';
   const canFolder = !!window.showDirectoryPicker;
   if (canFolder) {
-    const saveAll = document.createElement('button');
-    saveAll.className = 'btn primary';
-    saveAll.textContent = 'Save all to a folder';
-    saveAll.onclick = saveAllFiles;
-    box.appendChild(saveAll);
+    const b = document.createElement('button');
+    b.className = 'primary';
+    b.textContent = 'Save all to a folder';
+    b.onclick = saveAllFiles;
+    box.appendChild(b);
   }
-  const again = document.createElement('button');
-  again.className = 'btn quiet';
-  again.textContent = canFolder ? 'Done' : 'Done — clear this list';
-  again.onclick = reset;
-  box.appendChild(again);
+  const d = document.createElement('button');
+  d.className = 'ghost';
+  d.textContent = canFolder ? 'Done' : 'Done';
+  d.onclick = reset;
+  box.appendChild(d);
 
-  // every finished file gets its own save control
-  const ul = $('sessList');
   S.incoming.forEach((f, i) => {
-    const li = ul.querySelector('li[data-i="' + i + '"]');
+    const li = $('transferList').querySelector('li[data-i="' + i + '"]');
     if (!li) return;
-    const st = li.querySelector('.fstate');
-    if (!st) return;
-    st.remove();
-    const btn = document.createElement('button');
-    btn.className = 'btn small quiet';
-    btn.textContent = 'Save';
-    btn.onclick = () => saveOne(f);
-    li.appendChild(btn);
+    const st = li.querySelector('.st');
+    if (st) st.remove();
+    const b = document.createElement('button');
+    b.className = 'save';
+    b.textContent = 'Save';
+    b.onclick = () => saveOne(f);
+    li.appendChild(b);
   });
-  if (!canFolder) $('sessFoot').textContent = 'Tap Save on each file. On iPhone it goes into Files → Downloads.';
 }
 
 function downloadBlob(blob, name) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
-  a.href = url;
-  a.download = name;
-  a.rel = 'noopener';
+  a.href = url; a.download = name; a.rel = 'noopener';
   document.body.appendChild(a);
   a.click();
   a.remove();
@@ -613,8 +532,7 @@ async function saveAllFiles() {
     try {
       const dir = await window.showDirectoryPicker({ mode: 'readwrite', id: 'handoff' });
       for (const f of items) {
-        let name = f.name;
-        let n = 1;
+        let name = f.name, n = 1;
         for (;;) {
           try { await dir.getFileHandle(name); name = f.name.replace(/(\.[^.]+)?$/, ' (' + (++n) + ')$1'); }
           catch (e) { break; }
@@ -625,182 +543,187 @@ async function saveAllFiles() {
         await w.close();
       }
       toast('Saved to the folder you picked');
-      setStatus('live', 'Saved');
+      setPill('', 'Saved');
       return;
-    } catch (e) {
-      if (e && e.name === 'AbortError') return;
-    }
+    } catch (e) { if (e && e.name === 'AbortError') return; }
   }
   items.forEach((f, i) => setTimeout(() => saveOne(f), i * 700));
   toast('Choose where to put each file');
 }
 
-function renderSession() {
-  $('sessTag').textContent = S.role === 'send' ? 'Send' : 'Receive';
-  $('sessTag').className = 'tag ' + (S.role === 'send' ? 'send' : 'recv');
-  $('codeOut').textContent = prettyCode(S.code);
-  $('sessActions').innerHTML = '';
-  $('progressWrap').hidden = true;
-  $('codeBlock').hidden = false;
+/* ── failures ────────────────────────────────────────── */
+
+function armWatchdog() {
+  clearTimeout(S.watchdog);
+  S.watchdog = setTimeout(() => {
+    if (S.dc && S.dc.readyState === 'open') return;
+    const msg = S.role === 'receive'
+      ? 'No device answered that code. Check it and try again.'
+      : 'Still waiting. Is the other device on this code?';
+    if (S.role === 'receive') receiveFail(msg); else { $('sendStatus').textContent = msg; }
+  }, 60000);
+}
+
+function fail(msg) {
+  S.done = true;
+  releaseWakeLock();
+  setPill('bad', 'Not connected');
+  $('transferMeta').textContent = msg;
+  const box = $('transferActions');
+  box.innerHTML = '';
+  const b = document.createElement('button');
+  b.className = 'primary';
+  b.textContent = 'Start over';
+  b.onclick = reset;
+  box.appendChild(b);
+}
+
+function receiveFail(msg) {
+  $('recvHint').textContent = msg;
+  $('connectBtn').disabled = false;
+  $('connectBtn').textContent = 'Try again';
+  clearInterval(S.hereTimer);
+  try { S.sig && S.sig.close(); } catch (e) {}
+}
+
+function teardown() {
+  clearInterval(S.hereTimer);
+  clearTimeout(S.watchdog);
+  try { S.dc && S.dc.close(); } catch (e) {}
+  try { S.pc && S.pc.close(); } catch (e) {}
+  try { S.sig && S.sig.close(); } catch (e) {}
+  S.pc = null; S.dc = null; S.sig = null;
+  S.offered = false; S.icePending = []; S.current = null; S.done = false; S.sending = false;
+  releaseWakeLock();
+}
+
+function reset() {
+  teardown();
+  S.role = null; S.code = null; S.files = []; S.incoming = [];
+  $('transferList').innerHTML = '';
+  $('transferActions').innerHTML = '';
+  $('codeInput').value = '';
+  $('connectBtn').disabled = true;
+  $('connectBtn').textContent = 'Connect';
+  $('recvHint').textContent = 'It’s on their screen, eight characters.';
   $('qrWrap').hidden = true;
-  $('sessList').innerHTML = '';
-  $('sessFoot').textContent = S.role === 'send'
-    ? 'Keep this tab open until the other device has the files. The code stops working the moment you close it.'
-    : 'Keep this tab open while the files arrive.';
-  const cancel = document.createElement('button');
-  cancel.className = 'btn quiet small';
-  cancel.textContent = 'Cancel';
-  cancel.onclick = reset;
-  const row = document.createElement('div');
-  row.className = 'row';
-  row.appendChild(cancel);
-  $('sessActions').appendChild(row);
-
-  if (S.role === 'send') renderFiles('sessList', S.files, 'send');
+  $('showQr').textContent = 'QR code';
+  if (location.hash) history.replaceState(null, '', location.pathname);
+  show('home');
 }
 
-function buildQr() {
-  const link = location.origin + location.pathname + '#' + S.code;
-  try {
-    const qr = qrcode(0, 'M');
-    qr.addData(link);
-    qr.make();
-    $('qr').innerHTML = qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
-  } catch (e) {
-    $('qr').textContent = link;
-  }
+/* ── wiring ──────────────────────────────────────────── */
+
+function openSheet() { $('sheetWrap').hidden = false; }
+function closeSheet() { $('sheetWrap').hidden = true; }
+
+function pickFile(accept) {
+  closeSheet();
+  const inp = document.createElement('input');
+  inp.type = 'file';
+  if (accept) inp.accept = accept;
+  inp.multiple = true;
+  inp.onchange = () => {
+    const files = Array.from(inp.files || []);
+    if (files.length) stageFiles(files);
+  };
+  inp.click();
 }
 
-/* ── wiring ────────────────────────────────────────────── */
-
-function handleFiles(fileList) {
-  const files = Array.from(fileList || []).filter((f) => f && f.size >= 0);
-  if (!files.length) return;
+function stageFiles(files) {
   S.files = files;
-  $('drop').hidden = true;
-  $('staged').hidden = false;
-  renderFiles('sendList', files, 'send');
-  $('sendHint').textContent = files.length + (files.length === 1 ? ' file ready' : ' files ready');
+  const total = files.reduce((a, f) => a + f.size, 0);
+  $('stagedMeta').textContent = files.length + (files.length === 1 ? ' file · ' : ' files · ') + fmtBytes(total);
+  const ul = $('stagedList');
+  ul.innerHTML = '';
+  files.forEach((f) => {
+    const li = document.createElement('li');
+    li.innerHTML = '<span class="ico">' + iconFor(f.type, f.name) + '</span><span class="nm"></span><span class="sz"></span>';
+    li.querySelector('.nm').textContent = f.name;
+    li.querySelector('.sz').textContent = fmtBytes(f.size);
+    ul.appendChild(li);
+  });
+  show('staged');
 }
 
-$('pickPhotos').addEventListener('click', () => {
-  const inp = document.createElement('input');
-  inp.type = 'file';
-  inp.accept = 'image/*,video/*';
-  inp.multiple = true;
-  inp.onchange = () => handleFiles(inp.files);
-  inp.click();
-});
+$('sendRow').onclick = openSheet;
+$('sheetBg').onclick = closeSheet;
+$('sheetCancel').onclick = closeSheet;
+$('pickPhotos').onclick = () => pickFile('image/*,video/*');
+$('pickFiles').onclick = () => pickFile('');
 
-$('pickFiles').addEventListener('click', () => {
-  const inp = document.createElement('input');
-  inp.type = 'file';
-  inp.multiple = true;
-  inp.onchange = () => handleFiles(inp.files);
-  inp.click();
-});
-
-$('clearBtn').addEventListener('click', () => {
-  S.files = [];
-  $('staged').hidden = true;
-  $('drop').hidden = false;
-  $('sendList').innerHTML = '';
-  $('sendHint').textContent = 'Pick what you want to move';
-});
-
-$('createBtn').addEventListener('click', () => {
-  if (!S.files.length) return;
-  beginSend(S.files);
-});
-
-$('recvForm').addEventListener('submit', (e) => {
-  e.preventDefault();
-  const code = normalizeCode($('codeInput').value);
-  if (code.length !== 8) {
-    $('recvErr').textContent = 'That code needs 8 characters.';
-    $('recvErr').hidden = false;
-    return;
-  }
-  $('recvErr').hidden = true;
-  beginReceive(code);
-});
+$('createBtn').onclick = () => { if (S.files.length) beginSend(S.files); };
+$('clearBtn').onclick = () => { S.files = []; show('home'); };
+$('sendBack').onclick = () => { teardown(); S.role = null; show('staged'); };
+$('cancelSend').onclick = reset;
+document.querySelectorAll('[data-back]').forEach((b) => { b.onclick = () => { teardown(); S.role = null; show('home'); }; });
+$('recvRow').onclick = () => { show('receiveEntry'); setTimeout(() => $('codeInput').focus(), 250); };
 
 $('codeInput').addEventListener('input', (e) => {
-  const raw = e.target.value;
-  const code = normalizeCode(raw);
+  const code = normalizeCode(e.target.value);
   e.target.value = code.length > 4 ? code.slice(0, 4) + '-' + code.slice(4) : code;
-  if (code.length === 8) $('connectBtn').focus();
+  $('connectBtn').disabled = code.length !== 8;
 });
 
-$('copyLink').addEventListener('click', async () => {
+$('recvForm').addEventListener('submit', (e) => { e.preventDefault(); $('connectBtn').click(); });
+
+$('connectBtn').onclick = () => {
+  const code = normalizeCode($('codeInput').value);
+  if (code.length !== 8) { $('recvHint').textContent = 'That code needs eight characters.'; return; }
+  $('recvHint').textContent = 'Looking for the other device…';
+  beginReceive(code);
+};
+
+$('copyLink').onclick = async () => {
   const link = location.origin + location.pathname + '#' + S.code;
-  try {
-    await navigator.clipboard.writeText(link);
-    toast('Link copied');
-  } catch (e) {
-    toast(link);
-  }
-});
+  try { await navigator.clipboard.writeText(link); toast('Link copied'); } catch (e) { toast(link); }
+};
 
-$('showQr').addEventListener('click', () => {
+$('showQr').onclick = () => {
   const wrap = $('qrWrap');
-  if (wrap.hidden) { buildQr(); wrap.hidden = false; $('showQr').textContent = 'Hide QR'; }
-  else { wrap.hidden = true; $('showQr').textContent = 'QR'; }
+  if (wrap.hidden) {
+    const link = location.origin + location.pathname + '#' + S.code;
+    try {
+      const qr = qrcode(0, 'M');
+      qr.addData(link);
+      qr.make();
+      $('qr').innerHTML = qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
+    } catch (e) { $('qr').textContent = link; }
+    wrap.hidden = false;
+    $('showQr').textContent = 'Hide';
+  } else {
+    wrap.hidden = true;
+    $('showQr').textContent = 'QR code';
+  }
+};
+
+$('themeBtn').onclick = () => { applyTheme(currentIsDark() ? 'light' : 'dark'); };
+
+window.addEventListener('hashchange', bootFromHash);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && (S.sending || S.current)) toast('Keep this screen open');
 });
 
-$('themeBtn').addEventListener('click', () => {
-  const cur = document.documentElement.getAttribute('data-theme');
-  const dark = cur ? cur === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
-  const next = dark ? 'light' : 'dark';
-  document.documentElement.setAttribute('data-theme', next);
-  try { localStorage.setItem('handoff-theme', next); } catch (e) {}
-});
-
-// drag & drop
-['dragenter', 'dragover'].forEach((ev) => {
-  window.addEventListener(ev, (e) => { e.preventDefault(); $('drop').classList.add('over'); });
-});
-['dragleave', 'drop'].forEach((ev) => {
-  window.addEventListener(ev, (e) => { e.preventDefault(); if (ev === 'drop' || e.target === document.body) $('drop').classList.remove('over'); });
-});
-window.addEventListener('drop', (e) => {
-  e.preventDefault();
-  $('drop').classList.remove('over');
-  if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) handleFiles(e.dataTransfer.files);
-});
-
-// deep link #CODE
 function bootFromHash() {
-  const h = (location.hash || '').replace('#', '');
-  const code = normalizeCode(h);
+  const code = normalizeCode((location.hash || '').replace('#', ''));
   if (code.length === 8) {
     if (S.role) reset();
-    $('codeInput').value = code.slice(0, 4) + '-' + code.slice(4);
+    $('codeInput').value = prettyCode(code);
+    $('connectBtn').disabled = false;
+    show('receiveEntry');
     beginReceive(code);
     return true;
   }
   return false;
 }
 
-window.addEventListener('hashchange', () => { bootFromHash(); });
-
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden && (S.sending || S.current)) toast('Keep this screen open');
-});
-
-window.addEventListener('beforeunload', (e) => {
-  if (S.sending || S.current) { e.preventDefault(); e.returnValue = ''; }
-});
-
 (function init() {
   try {
     const t = localStorage.getItem('handoff-theme');
-    if (t) document.documentElement.setAttribute('data-theme', t);
+    if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
   } catch (e) {}
   bootFromHash();
   if ('serviceWorker' in navigator) {
-    window.addEventListener('load', () => {
-      navigator.serviceWorker.register('sw.js').catch(() => {});
-    });
+    window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
   }
 })();
